@@ -2,62 +2,54 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-// ── Model ─────────────────────────────────────────────────────────────────────
-class UnitTenant {
-  final String houseId;       // houses.id
-  final String houseCode;     // e.g. "BKT01"
-  final int    houseStatus;   // 0 = vacant, 1 = occupied
-  final int?   rentingId;     // house_renting.id  (null if vacant)
-  final String? tenantId;     // house_renting.tenant_id
-  final String? tenantName;   // tenants.name (joined in PHP)
-  final String? tenantPhone;  // tenants.phone
-  final String? dateIn;       // house_renting.date_in
+// ── Data model ────────────────────────────────────────────────────────────────
+class TenantUnit {
+  final String houseNo;
+  final String description;
+  final String firstName;
+  final String middleName;
+  final String lastName;
+  final int tenantId;
+  final String category;
+  final double monthlyRent;
 
-  UnitTenant({
-    required this.houseId,
-    required this.houseCode,
-    required this.houseStatus,
-    this.rentingId,
-    this.tenantId,
-    this.tenantName,
-    this.tenantPhone,
-    this.dateIn,
+  TenantUnit({
+    required this.houseNo,
+    required this.description,
+    required this.firstName,
+    required this.middleName,
+    required this.lastName,
+    required this.tenantId,
+    required this.category,
+    required this.monthlyRent,
   });
 
-  factory UnitTenant.fromJson(Map<String, dynamic> j) => UnitTenant(
-        houseId:     j['house_id']?.toString()    ?? '',
-        houseCode:   j['house_code']?.toString()  ?? '',
-        houseStatus: int.tryParse(j['house_status']?.toString() ?? '0') ?? 0,
-        rentingId:   j['renting_id'] != null
-            ? int.tryParse(j['renting_id'].toString())
-            : null,
-        tenantId:    j['tenant_id']?.toString(),
-        tenantName:  j['tenant_name']?.toString(),
-        tenantPhone: j['tenant_phone']?.toString(),
-        dateIn:      j['date_in']?.toString(),
-      );
+  String get fullName =>
+      [firstName, middleName, lastName].where((s) => s.isNotEmpty).join(' ');
 
-  bool get isOccupied => houseStatus == 1;
-}
+  String get initials {
+    final parts = [firstName, lastName].where((s) => s.isNotEmpty).toList();
+    return parts.map((p) => p[0].toUpperCase()).join();
+  }
 
-class TenantOption {
-  final String id;
-  final String name;
-  final String phone;
-
-  TenantOption({required this.id, required this.name, required this.phone});
-
-  factory TenantOption.fromJson(Map<String, dynamic> j) => TenantOption(
-        id:    j['id']?.toString()    ?? '',
-        name:  j['name']?.toString()  ?? '',
-        phone: j['phone']?.toString() ?? '',
-      );
+  factory TenantUnit.fromJson(Map<String, dynamic> json) {
+    return TenantUnit(
+      houseNo:     json['house_no']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
+      firstName:   json['firstname']?.toString() ?? '',
+      middleName:  json['middlename']?.toString() ?? '',
+      lastName:    json['lastname']?.toString() ?? '',
+      tenantId:    int.tryParse(json['tenant_id']?.toString() ?? '0') ?? 0,
+      category:    json['category']?.toString() ?? '',
+      monthlyRent: double.tryParse(json['monthly_rent']?.toString() ?? '0') ?? 0,
+    );
+  }
 }
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 class TenantScreen extends StatefulWidget {
   final String shopId;
-  final int    categoryId;
+  final int categoryId;
   final String categoryName;
 
   const TenantScreen({
@@ -72,546 +64,564 @@ class TenantScreen extends StatefulWidget {
 }
 
 class _TenantScreenState extends State<TenantScreen> {
-  // ── Design tokens (same as PropertyDetailScreen) ──────────────────────────
+  // ── Design tokens (mirror property_detail_screen) ──────────────────────────
   static const _accent  = Color(0xFF5B4FE9);
   static const _bg      = Color(0xFFF7F8FA);
   static const _text    = Color(0xFF1A1A2E);
   static const _subtext = Color(0xFF8A8FA8);
   static const _green   = Color(0xFF2ECC71);
-  static const _red     = Color(0xFFE74C3C);
-  // ─────────────────────────────────────────────────────────────────────────
+  static const _card    = Colors.white;
 
-  static const String _baseUrl = "http://192.168.1.145/house_rental5/api";
+  // Avatar palette – cycles through for visual variety
+  static const _avatarColors = [
+    Color(0xFF5B4FE9), Color(0xFF2ECC71), Color(0xFFFF6B6B),
+    Color(0xFFF7B731), Color(0xFF00B5D8), Color(0xFFE056E0),
+  ];
 
-  List<UnitTenant> _units     = [];
-  bool             _loading   = true;
-  String?          _error;
+  // ── State ──────────────────────────────────────────────────────────────────
+  late Future<List<TenantUnit>> _futureTenants;
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
 
   @override
   void initState() {
     super.initState();
-    _loadUnits();
+    _futureTenants = _fetchTenants();
   }
 
-  // ── Fetch units with their current tenant (if any) ────────────────────────
-  Future<void> _loadUnits() async {
-    setState(() { _loading = true; _error = null; });
-    try {
-      final res = await http.get(Uri.parse(
-        "$_baseUrl/unit_tenants.php"
-        "?shopid=${widget.shopId}&category_id=${widget.categoryId}",
-      ));
-      if (res.statusCode != 200) throw Exception("Server error ${res.statusCode}");
-      final List list = jsonDecode(res.body);
-      setState(() {
-        _units   = list.map((e) => UnitTenant.fromJson(e)).toList();
-        _loading = false;
-      });
-    } catch (e) {
-      setState(() { _error = e.toString(); _loading = false; });
-    }
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
-  // ── Fetch available (unassigned) tenants for the dropdown ─────────────────
-  Future<List<TenantOption>> _fetchAvailableTenants() async {
-    final res = await http.get(Uri.parse(
-      "$_baseUrl/available_tenants.php?shopid=${widget.shopId}",
-    ));
-    if (res.statusCode != 200) throw Exception("Failed to load tenants");
-    final List list = jsonDecode(res.body);
-    return list.map((e) => TenantOption.fromJson(e)).toList();
-  }
-
-  // ── Open edit bottom-sheet for a unit ─────────────────────────────────────
-  void _openEditSheet(UnitTenant unit) async {
-    List<TenantOption> available = [];
-    bool fetching = true;
-
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return StatefulBuilder(builder: (ctx, setSheet) {
-          // Kick off tenant fetch the first time
-          if (fetching) {
-            _fetchAvailableTenants().then((list) {
-              setSheet(() { available = list; fetching = false; });
-            }).catchError((_) {
-              setSheet(() { fetching = false; });
-            });
-          }
-
-          return _EditSheet(
-            unit:          unit,
-            available:     available,
-            fetching:      fetching,
-            shopId:        widget.shopId,
-            baseUrl:       _baseUrl,
-            accent:        _accent,
-            green:         _green,
-            red:           _red,
-            onSaved:       () { Navigator.pop(ctx); _loadUnits(); },
-          );
-        });
-      },
+  // ── API call ───────────────────────────────────────────────────────────────
+  Future<List<TenantUnit>> _fetchTenants() async {
+    final uri = Uri.parse(
+      "http://192.168.1.34/house_rental5/api/tenants_by_category.php"
+          "?shopid=${widget.shopId}&category_id=${widget.categoryId}",
     );
+
+    final response = await http.get(uri);
+
+    if (response.statusCode != 200) {
+      throw Exception("Server error: ${response.statusCode}");
+    }
+
+    final decoded = jsonDecode(response.body);
+    if (decoded == null) throw Exception("Empty response");
+
+    if (decoded is Map && decoded['error'] != null) {
+      throw Exception(decoded['error']);
+    }
+
+    return (decoded as List)
+        .map((e) => TenantUnit.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
-  // ── Build ─────────────────────────────────────────────────────────────────
+  // ── Filtered list ──────────────────────────────────────────────────────────
+  List<TenantUnit> _filtered(List<TenantUnit> all) {
+    if (_query.isEmpty) return all;
+    final q = _query.toLowerCase();
+    return all.where((t) =>
+        t.houseNo.toLowerCase().contains(q) ||
+        t.fullName.toLowerCase().contains(q) ||
+        t.description.toLowerCase().contains(q)).toList();
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+  String _fmt(double n) => n
+      .toInt()
+      .toString()
+      .replaceAllMapped(
+        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+        (m) => '${m[1]},',
+      );
+
+  Color _avatarColor(int index) => _avatarColors[index % _avatarColors.length];
+
+  // ── Build ──────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _bg,
-      appBar: AppBar(
-        backgroundColor: _accent,
-        foregroundColor: Colors.white,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text("Tenants",
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            Text(widget.categoryName,
-                style: const TextStyle(fontSize: 11, color: Colors.white70)),
-          ],
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadUnits,
-          ),
-        ],
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: _accent))
-          : _error != null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+      body: FutureBuilder<List<TenantUnit>>(
+        future: _futureTenants,
+        builder: (context, snapshot) {
+          // ── Loading ──────────────────────────────────────────────────────
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(color: _accent),
+            );
+          }
+
+          // ── Error ────────────────────────────────────────────────────────
+          if (snapshot.hasError) {
+            return _ErrorView(
+              message: snapshot.error.toString(),
+              onRetry: () => setState(() {
+                _futureTenants = _fetchTenants();
+              }),
+            );
+          }
+
+          final all      = snapshot.data!;
+          final tenants  = _filtered(all);
+          final total    = all.length;
+
+          return CustomScrollView(
+            slivers: [
+              // ── App Bar ────────────────────────────────────────────────
+              SliverAppBar(
+                expandedHeight: 180,
+                pinned: true,
+                backgroundColor: _accent,
+                foregroundColor: Colors.white,
+                flexibleSpace: FlexibleSpaceBar(
+                  background: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      const Icon(Icons.error_outline, color: _red, size: 48),
-                      const SizedBox(height: 12),
-                      Text(_error!,
-                          style: const TextStyle(color: _red),
-                          textAlign: TextAlign.center),
-                      const SizedBox(height: 16),
-                      ElevatedButton(
-                        onPressed: _loadUnits,
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: _accent,
-                            foregroundColor: Colors.white),
-                        child: const Text("Retry"),
+                      Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF5B4FE9), Color(0xFF3B3A9E)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                        ),
+                      ),
+                      // Subtle pattern overlay
+                      Opacity(
+                        opacity: 0.06,
+                        child: GridView.builder(
+                          physics: const NeverScrollableScrollPhysics(),
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 8,
+                          ),
+                          itemBuilder: (_, __) => Container(
+                            margin: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              border: Border.all(color: Colors.white, width: 0.5),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ),
+                      // Header content
+                      Positioned(
+                        left: 20,
+                        right: 20,
+                        bottom: 20,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              widget.categoryName,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                const Icon(Icons.people_outline,
+                                    color: Colors.white70, size: 14),
+                                const SizedBox(width: 4),
+                                Text(
+                                  "$total occupied unit${total == 1 ? '' : 's'}",
+                                  style: const TextStyle(
+                                      color: Colors.white70, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
-                )
-              : _units.isEmpty
-                  ? const Center(
-                      child: Text("No units found",
-                          style: TextStyle(color: _subtext)))
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: _units.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (_, i) => _UnitCard(
-                        unit:    _units[i],
-                        accent:  _accent,
-                        green:   _green,
-                        red:     _red,
-                        subtext: _subtext,
-                        text:    _text,
-                        onEdit:  () => _openEditSheet(_units[i]),
+                ),
+              ),
+
+              // ── Search bar ─────────────────────────────────────────────
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: _SearchBar(
+                    controller: _searchCtrl,
+                    onChanged: (v) => setState(() => _query = v),
+                  ),
+                ),
+              ),
+
+              // ── Summary chips ──────────────────────────────────────────
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Row(
+                    children: [
+                      _Chip(
+                        icon: Icons.people_alt_outlined,
+                        label: "$total Tenants",
+                        color: _accent,
                       ),
+                      const SizedBox(width: 8),
+                      _Chip(
+                        icon: Icons.door_front_door_outlined,
+                        label: "${tenants.length} Shown",
+                        color: _green,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // ── Empty state ────────────────────────────────────────────
+              if (tenants.isEmpty)
+                SliverFillRemaining(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.search_off_rounded,
+                            size: 64, color: _subtext.withOpacity(0.4)),
+                        const SizedBox(height: 12),
+                        Text(
+                          _query.isEmpty
+                              ? "No occupied units found"
+                              : "No results for \"$_query\"",
+                          style: const TextStyle(
+                              color: _subtext, fontSize: 14),
+                        ),
+                      ],
                     ),
+                  ),
+                )
+              else
+                // ── Tenant list ──────────────────────────────────────────
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        final t = tenants[index];
+                        return _TenantCard(
+                          tenant: t,
+                          avatarColor: _avatarColor(index),
+                          fmt: _fmt,
+                        );
+                      },
+                      childCount: tenants.length,
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
 
-// ── Unit card ─────────────────────────────────────────────────────────────────
-class _UnitCard extends StatelessWidget {
-  final UnitTenant  unit;
-  final Color       accent, green, red, subtext, text;
-  final VoidCallback onEdit;
+// ── Search bar widget ─────────────────────────────────────────────────────────
+class _SearchBar extends StatelessWidget {
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
 
-  const _UnitCard({
-    required this.unit,
-    required this.accent,
-    required this.green,
-    required this.red,
-    required this.subtext,
-    required this.text,
-    required this.onEdit,
-  });
+  const _SearchBar({required this.controller, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
-    final occupied = unit.isOccupied;
-    final statusColor = occupied ? green : red;
-    final statusLabel = occupied ? "Occupied" : "Vacant";
-
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          )
-        ],
-      ),
-      child: ListTile(
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: accent.withOpacity(0.08),
-            borderRadius: BorderRadius.circular(10),
+            color: const Color(0xFF5B4FE9).withOpacity(0.08),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
-          child: Icon(Icons.door_front_door_outlined, color: accent, size: 22),
-        ),
-        title: Row(
-          children: [
-            Text(unit.houseCode,
-                style: TextStyle(
-                    fontWeight: FontWeight.w700, fontSize: 14, color: text)),
-            const SizedBox(width: 8),
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: statusColor.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(statusLabel,
-                  style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: statusColor)),
-            ),
-          ],
-        ),
-        subtitle: occupied
-            ? Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(unit.tenantName ?? "—",
-                        style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: text)),
-                    if (unit.tenantPhone != null)
-                      Text(unit.tenantPhone!,
-                          style:
-                              TextStyle(fontSize: 11, color: subtext)),
-                    if (unit.dateIn != null)
-                      Text("Since ${unit.dateIn}",
-                          style:
-                              TextStyle(fontSize: 11, color: subtext)),
-                  ],
-                ),
-              )
-            : Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text("No tenant assigned",
-                    style: TextStyle(fontSize: 12, color: subtext)),
-              ),
-        trailing: IconButton(
-          icon: Icon(Icons.edit_outlined, color: accent),
-          onPressed: onEdit,
-        ),
-      ),
-    );
-  }
-}
-
-// ── Edit bottom-sheet ─────────────────────────────────────────────────────────
-class _EditSheet extends StatefulWidget {
-  final UnitTenant        unit;
-  final List<TenantOption> available;
-  final bool              fetching;
-  final String            shopId;
-  final String            baseUrl;
-  final Color             accent, green, red;
-  final VoidCallback      onSaved;
-
-  const _EditSheet({
-    required this.unit,
-    required this.available,
-    required this.fetching,
-    required this.shopId,
-    required this.baseUrl,
-    required this.accent,
-    required this.green,
-    required this.red,
-    required this.onSaved,
-  });
-
-  @override
-  State<_EditSheet> createState() => _EditSheetState();
-}
-
-class _EditSheetState extends State<_EditSheet> {
-  TenantOption? _selected;
-  bool          _saving = false;
-  String?       _saveError;
-
-  // ── Assign tenant to unit ─────────────────────────────────────────────────
-  Future<void> _assign() async {
-    if (_selected == null) return;
-    setState(() { _saving = true; _saveError = null; });
-    try {
-      final res = await http.post(
-        Uri.parse("${widget.baseUrl}/assign_tenant.php"),
-        body: {
-          'shopid':    widget.shopId,
-          'house_id':  widget.unit.houseId,
-          'tenant_id': _selected!.id,
-        },
-      );
-      final body = jsonDecode(res.body);
-      if (res.statusCode == 200 && body['success'] == true) {
-        widget.onSaved();
-      } else {
-        setState(() {
-          _saveError = body['message']?.toString() ?? "Save failed";
-          _saving = false;
-        });
-      }
-    } catch (e) {
-      setState(() { _saveError = e.toString(); _saving = false; });
-    }
-  }
-
-  // ── Remove tenant from unit ───────────────────────────────────────────────
-  Future<void> _remove() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text("Remove Tenant"),
-        content: Text(
-            "Remove ${widget.unit.tenantName ?? 'this tenant'} from ${widget.unit.houseCode}?"),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text("Cancel")),
-          TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child:
-                  Text("Remove", style: TextStyle(color: widget.red))),
         ],
       ),
+      child: TextField(
+        controller: controller,
+        onChanged: onChanged,
+        decoration: InputDecoration(
+          hintText: "Search by name, unit no, description…",
+          hintStyle:
+              const TextStyle(color: Color(0xFF8A8FA8), fontSize: 13),
+          prefixIcon: const Icon(Icons.search_rounded,
+              color: Color(0xFF5B4FE9), size: 20),
+          suffixIcon: controller.text.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.close_rounded,
+                      size: 18, color: Color(0xFF8A8FA8)),
+                  onPressed: () {
+                    controller.clear();
+                    onChanged('');
+                  },
+                )
+              : null,
+          border: InputBorder.none,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        ),
+      ),
     );
-    if (confirm != true) return;
-
-    setState(() { _saving = true; _saveError = null; });
-    try {
-      final res = await http.post(
-        Uri.parse("${widget.baseUrl}/remove_tenant.php"),
-        body: {
-          'shopid':     widget.shopId,
-          'renting_id': widget.unit.rentingId.toString(),
-          'house_id':   widget.unit.houseId,
-        },
-      );
-      final body = jsonDecode(res.body);
-      if (res.statusCode == 200 && body['success'] == true) {
-        widget.onSaved();
-      } else {
-        setState(() {
-          _saveError = body['message']?.toString() ?? "Remove failed";
-          _saving = false;
-        });
-      }
-    } catch (e) {
-      setState(() { _saveError = e.toString(); _saving = false; });
-    }
   }
+}
+
+// ── Summary chip ──────────────────────────────────────────────────────────────
+class _Chip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  const _Chip(
+      {required this.icon, required this.label, required this.color});
 
   @override
   Widget build(BuildContext context) {
-    final isOccupied = widget.unit.isOccupied;
-
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withOpacity(0.2)),
       ),
-      padding: EdgeInsets.only(
-        left: 24, right: 24, top: 24,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: Column(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Handle ────────────────────────────────────────
-          Center(
-            child: Container(
-              width: 40, height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // ── Title ─────────────────────────────────────────
-          Text("Unit ${widget.unit.houseCode}",
-              style: const TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 4),
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 5),
           Text(
-            isOccupied
-                ? "Currently: ${widget.unit.tenantName ?? '—'}"
-                : "Status: Vacant",
-            style: const TextStyle(fontSize: 13, color: Color(0xFF8A8FA8)),
+            label,
+            style: TextStyle(
+                fontSize: 11, fontWeight: FontWeight.w700, color: color),
           ),
-          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+}
 
-          // ── Remove section (if occupied) ──────────────────
-          if (isOccupied) ...[
-            const Text("Current Tenant",
-                style: TextStyle(
-                    fontWeight: FontWeight.w700, fontSize: 13)),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFF5F5),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: widget.red.withOpacity(0.2)),
-              ),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    backgroundColor: widget.red.withOpacity(0.1),
-                    child: Text(
-                      (widget.unit.tenantName ?? '?')
-                          .substring(0, 1)
-                          .toUpperCase(),
-                      style: TextStyle(
-                          color: widget.red, fontWeight: FontWeight.w700),
+// ── Tenant card ───────────────────────────────────────────────────────────────
+class _TenantCard extends StatelessWidget {
+  final TenantUnit tenant;
+  final Color avatarColor;
+  final String Function(double) fmt;
+
+  const _TenantCard({
+    required this.tenant,
+    required this.avatarColor,
+    required this.fmt,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          // TODO: navigate to individual tenant detail screen
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              // ── Avatar ────────────────────────────────────────────────
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: avatarColor.withOpacity(0.12),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                      color: avatarColor.withOpacity(0.3), width: 1.5),
+                ),
+                child: Center(
+                  child: Text(
+                    tenant.initials,
+                    style: TextStyle(
+                      color: avatarColor,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ),
+              ),
+              const SizedBox(width: 12),
+
+              // ── Main info ─────────────────────────────────────────────
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Name
+                    Text(
+                      tenant.fullName,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1A1A2E),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    // Unit description
+                    Text(
+                      tenant.description,
+                      style: const TextStyle(
+                          fontSize: 12, color: Color(0xFF8A8FA8)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 6),
+                    // Tags row
+                    Row(
                       children: [
-                        Text(widget.unit.tenantName ?? '—',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 14)),
-                        if (widget.unit.tenantPhone != null)
-                          Text(widget.unit.tenantPhone!,
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFF8A8FA8))),
+                        // Unit number tag
+                        _Tag(
+                          icon: Icons.door_front_door_outlined,
+                          label: "Unit ${tenant.houseNo}",
+                          color: const Color(0xFF5B4FE9),
+                        ),
+                        const SizedBox(width: 6),
+                        // Occupied badge
+                        _Tag(
+                          icon: Icons.circle,
+                          label: "Occupied",
+                          color: const Color(0xFF2ECC71),
+                          iconSize: 7,
+                        ),
                       ],
                     ),
+                  ],
+                ),
+              ),
+
+              // ── Rent + arrow ──────────────────────────────────────────
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    "UGX ${fmt(tenant.monthlyRent)}",
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF5B4FE9),
+                    ),
                   ),
-                  TextButton.icon(
-                    onPressed: _saving ? null : _remove,
-                    icon: Icon(Icons.person_remove_outlined,
-                        color: widget.red, size: 18),
-                    label: Text("Remove",
-                        style: TextStyle(color: widget.red)),
+                  const SizedBox(height: 2),
+                  const Text(
+                    "/ month",
+                    style: TextStyle(fontSize: 10, color: Color(0xFF8A8FA8)),
                   ),
+                  const SizedBox(height: 8),
+                  const Icon(Icons.chevron_right_rounded,
+                      color: Color(0xFF8A8FA8), size: 18),
                 ],
               ),
-            ),
-            const SizedBox(height: 24),
-            const Divider(),
-            const SizedBox(height: 16),
-          ],
-
-          // ── Assign section ────────────────────────────────
-          Text(
-            isOccupied ? "Reassign to Another Tenant" : "Assign a Tenant",
-            style: const TextStyle(
-                fontWeight: FontWeight.w700, fontSize: 13),
+            ],
           ),
-          const SizedBox(height: 10),
+        ),
+      ),
+    );
+  }
+}
 
-          widget.fetching
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: CircularProgressIndicator(),
-                  ))
-              : widget.available.isEmpty
-                  ? const Text(
-                      "No available tenants. Add tenants first.",
-                      style: TextStyle(color: Color(0xFF8A8FA8)),
-                    )
-                  : DropdownButtonFormField<TenantOption>(
-                      value: _selected,
-                      hint: const Text("Select tenant"),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: const Color(0xFFF7F8FA),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide:
-                              BorderSide(color: Colors.grey.shade200),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide:
-                              BorderSide(color: Colors.grey.shade200),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 12),
-                      ),
-                      items: widget.available
-                          .map((t) => DropdownMenuItem(
-                                value: t,
-                                child: Text("${t.name}  •  ${t.phone}",
-                                    overflow: TextOverflow.ellipsis),
-                              ))
-                          .toList(),
-                      onChanged: (v) => setState(() => _selected = v),
-                    ),
+// ── Inline tag pill ───────────────────────────────────────────────────────────
+class _Tag extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final double iconSize;
 
-          if (_saveError != null) ...[
-            const SizedBox(height: 10),
-            Text(_saveError!,
-                style: TextStyle(color: widget.red, fontSize: 12)),
-          ],
+  const _Tag({
+    required this.icon,
+    required this.label,
+    required this.color,
+    this.iconSize = 11,
+  });
 
-          const SizedBox(height: 20),
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.09),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: iconSize, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+                fontSize: 10, fontWeight: FontWeight.w600, color: color),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
-          // ── Save button ───────────────────────────────────
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed:
-                  (_saving || _selected == null) ? null : _assign,
+// ── Error view ────────────────────────────────────────────────────────────────
+class _ErrorView extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _ErrorView({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.wifi_off_rounded,
+                size: 64, color: Colors.red.withOpacity(0.5)),
+            const SizedBox(height: 16),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.red, fontSize: 13),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text("Retry"),
               style: ElevatedButton.styleFrom(
-                backgroundColor: widget.accent,
+                backgroundColor: const Color(0xFF5B4FE9),
                 foregroundColor: Colors.white,
-                disabledBackgroundColor: widget.accent.withOpacity(0.4),
-                padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12)),
               ),
-              child: _saving
-                  ? const SizedBox(
-                      width: 20, height: 20,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white))
-                  : const Text("Assign Tenant",
-                      style: TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w700)),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

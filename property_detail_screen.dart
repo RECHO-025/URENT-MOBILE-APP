@@ -69,7 +69,7 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
 
   Future<PropertyDetail> fetchDetail() async {
     final response = await http.get(Uri.parse(
-      "http://192.168.1.145/house_rental5/api/property_details.php"
+      "http://192.168.1.34/house_rental5/api/property_details.php"
           "?shopid=${widget.shopId}&category_id=${widget.categoryId}",
     ));
 
@@ -140,12 +140,12 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
                 pinned: true,
                 backgroundColor: _accent,
                 foregroundColor: Colors.white,
-                actions: [
+                /*actions: [
                   IconButton(
                     icon: const Icon(Icons.edit_outlined),
                     onPressed: () {},
                   ),
-                ],
+                ],*/
                 flexibleSpace: FlexibleSpaceBar(
                   background: Stack(
                     fit: StackFit.expand,
@@ -238,16 +238,16 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
                         badge: "${d.occupiedUnits}",
                         onTap: () => _goToTenants(d),
                       ),
-                      _MenuItem(
+                      /*_MenuItem(
                         icon: Icons.payment_outlined,
                         label: "Payments",
                         onTap: () {},
-                      ),
-                      _MenuItem(
+                      ),*/
+                      /*_MenuItem(
                         icon: Icons.build_outlined,
                         label: "Maintenance Requests",
                         onTap: () {},
-                      ),
+                      ),*/
 
                       const SizedBox(height: 32),
 

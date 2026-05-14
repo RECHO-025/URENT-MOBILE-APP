@@ -57,7 +57,7 @@ class _PropertyListScreenState extends State<PropertyListScreen> {
     try {
       final response = await http.get(
         Uri.parse(
-          "http://192.168.1.145/house_rental5/api/dashboard.php?landlordId=${widget.landlordId}",
+          "http://192.168.1.34/house_rental5/api/dashboard.php?landlordId=${widget.landlordId}",
         ),
       );
       if (!mounted) return;

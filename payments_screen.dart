@@ -26,7 +26,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   static const Color _divider      = Color(0xFFE3EAF2);
   // ───────────────────────────────────────────────────────────
 
-  final String baseUrl = "http://192.168.1.145/house_rental5/api/";
+  final String baseUrl = "http://192.168.1.34/house_rental5/api/";
 
   List payments = [];
   bool isLoading = true;

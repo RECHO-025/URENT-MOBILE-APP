@@ -69,7 +69,7 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
     try {
       final response = await http.get(
         Uri.parse(
-          "http://192.168.1.145/house_rental5/api/dashboard_properties.php?shopid=${widget.shopId}",
+          "http://192.168.1.34/house_rental5/api/dashboard_properties.php?shopid=${widget.shopId}",
         ),
       );
 
@@ -126,7 +126,7 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
               color: _accent,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.add, color: Colors.white, size: 22),
+            //child: const Icon(Icons.add, color: Colors.white, size: 22),
           ),
         ],
       ),

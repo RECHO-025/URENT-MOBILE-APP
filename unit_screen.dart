@@ -73,7 +73,7 @@ class _UnitsScreenState extends State<UnitsScreen>
 
   Future<List<Unit>> fetchUnits() async {
     final response = await http.get(Uri.parse(
-      "http://192.168.1.145/house_rental5/api/units.php"
+      "http://192.168.1.34/house_rental5/api/units.php"
           "?shopid=${widget.shopId}&category_id=${widget.categoryId}",
     ));
 
@@ -145,13 +145,13 @@ class _UnitsScreenState extends State<UnitsScreen>
         ),
       ),
 
-      floatingActionButton: FloatingActionButton.extended(
+      /*floatingActionButton: FloatingActionButton.extended(
         onPressed: () {},
         backgroundColor: _accent,
         icon: const Icon(Icons.add, color: Colors.white),
         label: const Text("Add Unit",
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-      ),
+      ),*/
 
       body: RefreshIndicator(
         color: _accent,

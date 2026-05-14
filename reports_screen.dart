@@ -25,7 +25,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     try {
       final response = await http.get(
         Uri.parse(
-          "http://192.168.1.145/house_rental5/api/report.php?shopid=${widget.shopId}",
+          "http://192.168.1.34/house_rental5/api/report.php?shopid=${widget.shopId}",
         ),
       );
 

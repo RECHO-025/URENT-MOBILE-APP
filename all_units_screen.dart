@@ -71,7 +71,7 @@ class _AllUnitsScreenState extends State<AllUnitsScreen>
 
   Future<List<AllUnit>> fetchAllUnits() async {
     final response = await http.get(Uri.parse(
-      "http://192.168.1.145/house_rental5/api/all_units.php?shopid=${widget.shopId}",
+      "http://192.168.1.34/house_rental5/api/all_units.php?shopid=${widget.shopId}",
     ));
 
     if (response.statusCode != 200) {
